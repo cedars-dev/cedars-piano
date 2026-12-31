@@ -1,6 +1,6 @@
 {
   "name": "tiny-grand",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "A sampled grand piano and MIDI player for the browser, built with Web Audio and TypeScript.",
   "license": "MIT AND CC-BY-4.0",
   "homepage": "https://dohyeondk.github.io/tiny-grand",

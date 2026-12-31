@@ -35,10 +35,8 @@ To play a [MIDI file](docs/api.md#midi-file-support), click **Open MIDI** to cho
 
 ## Use the library
 
-Install Tiny Grand from GitHub with Git and Node.js 22 or newer.
-
 ```sh
-npm install dohyeondk/tiny-grand
+npm install tiny-grand
 ```
 
 Import the piano in your browser code. Your [bundler](docs/api.md#using-a-bundler) copies the recordings into the build. The browser fetches them as you play.

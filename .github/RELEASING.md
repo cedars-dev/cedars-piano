@@ -4,8 +4,6 @@ A push to `main` tests the library, installs the packed module in a clean app an
 
 ## First npm release
 
-The `v0.3.0` tag predates the rename. Choose an unused version and update `package.json` and `package-lock.json` before publishing `tiny-grand`. Change the GitHub install command in the README and API guide to `npm install tiny-grand` for that release.
-
 Use an npm account with two-factor authentication. From a successful `main` run, download the `release` artifact and extract it. In that directory, publish the tested tarball once.
 
 ```sh

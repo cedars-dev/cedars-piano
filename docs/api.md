@@ -3,7 +3,7 @@
 ## Quickstart
 
 ```sh
-npm install dohyeondk/tiny-grand
+npm install tiny-grand
 ```
 
 ```js

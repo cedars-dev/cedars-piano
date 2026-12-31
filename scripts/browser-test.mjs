@@ -107,7 +107,7 @@ try {
   const header = page.getByRole("banner");
   assert.equal(await header.locator("p").first().innerText(), "Play a Steinway Model D in your browser.");
   const intro = await header.innerText();
-  assert.match(intro, /12\sMB of samples based on the bitKlavier Grand/);
+  assert.match(intro, /5\.74\sMB sample bank pairs 150 stereo recordings from the bitKlavier Grand/);
   assert.match(intro, /convolution reverb from St\. Paul’s Concert Hall/);
   assert.doesNotMatch(intro, /Web MIDI|JavaScript package/);
   const footer = page.locator("main + footer");
@@ -357,7 +357,7 @@ try {
     }
     return ripple.sort((a, b) => a - b);
   });
-  assert.equal(decoded.length, 210);
+  assert.equal(decoded.length, 150);
   assert.ok(decoded.every(Number.isFinite));
   const median = decoded[Math.floor(decoded.length / 2)], p95 = decoded[Math.floor(decoded.length * .95)];
   console.log("Loop level range in dB · median", median.toFixed(2), "p95", p95.toFixed(2));

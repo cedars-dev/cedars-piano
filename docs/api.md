@@ -133,7 +133,7 @@ You can change `piano.volume`, `piano.reverb` and `piano.synthOnly` during playb
 
 ### Using a bundler
 
-`tiny-grand` includes the recordings. The browser fetches them as needed. To host them yourself, import from `tiny-grand/engine` and pass `{ samples: "/audio/piano/" }`.
+Importing from `tiny-grand` includes the [5.74 MB sample bank](samples.md) in your build. The browser fetches individual recordings as needed. To host the bank yourself, import from `tiny-grand/engine` and pass `{ samples: "/audio/piano/" }`.
 
 See [plain HTML setup](../README.md#plain-html) and [sample credits](../README.md#credits-and-licenses).
 

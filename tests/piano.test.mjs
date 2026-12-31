@@ -40,13 +40,15 @@ test("each piano pitch uses the nearest root and dynamics, preferring softer tie
       const id = sampleId({ pitch, velocity });
       const [root, layer] = id.split("-").map(Number);
       assert.ok(Math.abs(root - pitch) <= 1);
-      const closest = [20, 36, 52, 68, 84, 100, 116].reduce((a, b) =>
+      const closest = [20, 52, 68, 84, 116].reduce((a, b) =>
         Math.abs(velocity - a) <= Math.abs(velocity - b) ? a : b);
       assert.equal(layer * 8 - 4, closest);
+      assert.equal(sampleId({ pitch, velocity, soft: true }),
+        sampleId({ pitch, velocity: Math.round(velocity * 0.8) }));
       used.add(id);
     }
   }
-  assert.equal(used.size, 210);
+  assert.equal(used.size, 150);
   assert.deepEqual(used, new Set(Object.keys(bank)));
   for (const id of used) {
     const sample = bank[id];
@@ -56,13 +58,13 @@ test("each piano pitch uses the nearest root and dynamics, preferring softer tie
   }
 });
 
-test("Standard ships only the indexed recordings and stays below 13 MB", () => {
+test("Standard ships only the indexed recordings and stays below 6 MB", () => {
   const dir = new URL("../samples/", import.meta.url);
   const files = readdirSync(dir).filter(name => !name.startsWith("."));
   const mp3s = files.filter(name => name.endsWith(".mp3"));
   assert.deepEqual(mp3s.sort(), Object.keys(bank).map(id => id + ".mp3").sort());
   const bytes = files.reduce((n, file) => n + statSync(new URL(file, dir)).size, 0);
-  assert.ok(bytes < 13_000_000, `Standard is ${bytes} bytes`);
+  assert.ok(bytes < 6_000_000, `Standard is ${bytes} bytes`);
 });
 
 test("preloading shares work, never starts playback and discards a replaced piece", async t => {
@@ -302,6 +304,10 @@ test("synth-only skips assets and can interrupt a pending sample load", async t 
 
 test("every key has a bounded gain adjustment", () => {
   for (const model of Object.values(bank)) {
+    if (model.velocityTrim !== undefined) {
+      // Even at the maximum filter offset, compensation stays below 1 dB.
+      assert.ok(Number.isFinite(model.velocityTrim) && Math.abs(model.velocityTrim) * 19 < 1);
+    }
     for (const trim of [model.trim, model.dryTrim]) {
       assert.equal(trim.length, 3);
       assert.ok(trim.every(v => Number.isFinite(v) && Math.abs(v) <= 3));

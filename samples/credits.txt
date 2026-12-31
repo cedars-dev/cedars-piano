@@ -8,11 +8,12 @@ https://creativecommons.org/licenses/by/4.0/
 Produced by Dan Trueman, recorded by Andrés Villalta, played by Matt Wang.
 Edited and denoised by Jeff Gordon, Katie Chou, Christien Ayers, Matt Wang and Dan Trueman.
 
-Cedars selected seven dynamics, aligned and mixed the Stage Lid ORTF and
-Lip Cardioid recordings, filtered and leveled the attacks and measured the
-partials. Cedars matched the waveforms at the loop boundaries, smoothed
-changes in level during sustain and encoded the results as 48 kHz stereo
-MP3s with FLAME at 256 kbps. The adapted samples use the same license.
+Tiny Grand used the process developed by Cedars to align and mix the
+Stage Lid ORTF and Lip Cardioid recordings, filter and level the attacks,
+measure partials, match the waveforms at the loop boundaries and smooth
+changes in level during sustain. Tiny Grand selected five dynamics per
+pitch and encoded them from the original WAVs as 48 kHz stereo MP3s with
+FLAME at 160 kbps. The adapted samples use the same license.
 
 St Paul’s Concert Hall · Huddersfield, UK
 Hyunkook Lee and Connor Millns, Applied Psychoacoustics Lab,

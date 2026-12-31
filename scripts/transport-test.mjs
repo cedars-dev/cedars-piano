@@ -115,7 +115,8 @@ export async function testTransport(page, moduleCode) {
       await checkReverb(true);
       await headroom(false);
       await headroom(true);
-      await headroom(true, 0.67);
+      // This chord peaks at 0.87 with the manual gain, just below the limiter.
+      await headroom(true, 0.8);
       return {
         pause: await render("pause"),
         stop: await render("stop", { queued: true }),

@@ -17,7 +17,7 @@ import soundfile as sf
 
 RATE = 48000
 ROOTS = range(21, 109, 3)
-LAYERS = range(3, 16, 2)
+LAYERS = (3, 7, 9, 11, 15)
 
 
 def db(x):
@@ -62,7 +62,7 @@ def recordings(args, pitch):
     lip, stage = [[read(mic, pitch, v, frames) for v in LAYERS] for mic in [args.lip, args.stage]]
     for mic in [lip, stage]:
         channels = [x[:9600].T for x in mic]
-        # Use one channel delay per pitch across all seven strikes. This
+        # Use one channel delay per pitch across all strikes. This
         # stabilizes the stereo image as the player switches dynamics.
         if np.median([np.corrcoef(pair)[0, 1] for pair in channels]) < .25:
             shift = lag(channels, 58)
@@ -86,7 +86,7 @@ def mix(x, pitch, layer):
 def sustain(x, pitch, layer):
     # Keep more of the real decay where the strings ring longest.
     duration = np.interp(pitch, [21, 45, 63, 75, 87, 108], [2.75, 2.36, 1.95, 1.51, .99, .80])
-    duration += .08 if layer in (7, 9, 11) else -.125 if layer in (3, 15) else -.075
+    duration += -.125 if layer in (3, 15) else .08
     stop = round(RATE * duration)
     start = round(stop * .57)
     cross = round(stop * .13)
@@ -164,7 +164,7 @@ def encode(args, pitch, layer, recording):
     wav = io.BytesIO()
     sf.write(wav, x / norm, RATE, format="WAV", subtype="PCM_24")
     path = args.output / f"{pitch}-{layer}.mp3"
-    subprocess.run([args.flame, "--silent", "--cbr", "-b", "256", "-", path],
+    subprocess.run([args.flame, "--silent", "--cbr", "-b", "160", "-", path],
                    input=wav.getvalue(), check=True)
     decoded, rate = sf.read(path)
     if rate != RATE or decoded.shape != x.shape or np.max(abs(decoded)) >= 1:

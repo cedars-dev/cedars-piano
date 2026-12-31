@@ -10,6 +10,8 @@ type Model = {
   /** Gain offsets in dB for the three keys sharing this sample. */
   trim?: [number, number, number];
   dryTrim?: [number, number, number];
+  /** dB per velocity step to offset the level change from the tone filter. */
+  velocityTrim?: number;
 };
 type Manifest = Record<string, Model>;
 export type EmbeddedBank = {
@@ -40,17 +42,23 @@ function strikeVelocity(key: Key) {
   return key.soft ? Math.max(1, Math.round(key.velocity * 0.8)) : key.velocity;
 }
 
-// The recorded layers are 16 velocity steps apart, centered on 20 to
-// 116. At the midpoint keep the softer of the two strikes.
+// Keep the original strike numbers in the filenames. The middle three
+// strikes are closer together for finer control at moderate velocities.
+const layers = [3, 7, 9, 11, 15];
+const layerVelocity = (layer: number) => layer * 8 - 4;
+export const recordedVelocities = layers.map(layerVelocity);
+
+// Resolve before the manifest arrives. At a midpoint keep the softer strike.
+const layerForVelocity = Uint8Array.from({ length: 128 }, (_, v) =>
+  layers.reduce((a, b) => Math.abs(v - layerVelocity(a)) <= Math.abs(v - layerVelocity(b)) ? a : b));
+
 export function sampleId(key: Key) {
-  const velocity = strikeVelocity(key);
-  const layer = 3 + 2 * clamp(Math.ceil((velocity - 28) / 16), 0, 6);
-  return root(key.pitch) + "-" + layer;
+  return root(key.pitch) + "-" + layerForVelocity[strikeVelocity(key)];
 }
 
 function sampleKey(id: string) {
   const [root, layer] = id.split("-").map(Number);
-  return { root, velocity: layer * 8 - 4 };
+  return { root, velocity: layerVelocity(layer) };
 }
 
 // Minimize transposition first, then match the hammer strike. Break ties
@@ -527,7 +535,7 @@ export class Instrument {
     const slot = pitch - model.root + 1;
     const wet = model.trim?.[slot] ?? 0;
     const dry = model.dryTrim?.[slot] ?? wet;
-    const trim = dry + this.reverbLevel * (wet - dry);
+    const trim = dry + this.reverbLevel * (wet - dry) + delta * (model.velocityTrim ?? 0);
     const level = db(trim + dynamics(velocity) - (model.velocity - 68) * 0.21 - (note.soft ? 2 : 0));
     const end = when + length;
     const key: Voice = {
@@ -572,7 +580,9 @@ export class Instrument {
     // Keep the detail of soft attacks without making the upper register
     // brittle. Interpolate more gently where a note has few overtones.
     const presence = clamp(3.35 - (velocity - 65) * 0.032 - Math.max(0, pitch - 62) * 0.08, 0, 4.8);
-    const tone = model.tone + presence + delta * clamp(0.15 - (pitch - 33) * 0.002, 0.035, 0.15) - (note.soft ? 3 : 0);
+    // The gentlest strikes change color fastest, especially in the bass.
+    const sensitivity = clamp(0.15 - (pitch - 33) * 0.002, 0.035, 0.15) * (velocity < 52 ? 1.6 : 1);
+    const tone = model.tone + presence + delta * sensitivity - (note.soft ? 3 : 0);
     const edge = 2.25 - repeat * 1.65;
     filter.gain.value = tone + edge * Math.exp(-elapsed / 0.036);
     filter.gain.setTargetAtTime(tone - 0.9, when + 0.010, 0.036);

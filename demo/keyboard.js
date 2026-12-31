@@ -98,7 +98,7 @@ export function keyboard(piano, report) {
     const pitch = Number(key?.dataset.pitch);
     if (!pitch) return release(e.pointerId);
     if (live.get(e.pointerId)?.pitch === pitch) return;
-    // Use each key's own length so the shorter black keys span all seven layers too.
+    // Use each key's own length so the shorter black keys span the full velocity range too.
     const { top, height } = key.getBoundingClientRect();
     const depth = Math.max(0, Math.min(1, (e.clientY - top) / height));
     press(e.pointerId, pitch, Math.round(12 + 112 * depth), e.pointerType !== "mouse");

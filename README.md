@@ -2,7 +2,7 @@
 
 Tiny Grand is a sampled grand piano for the browser. Play MIDI files, loop a passage at half speed, or play along on a MIDI keyboard.
 
-The library uses Web Audio, includes about 12 MB of samples, and has no runtime dependencies.
+The [5.74 MB sample bank](docs/samples.md) covers all 88 keys with 150 stereo recordings. The library uses Web Audio and has no runtime dependencies.
 
 [Play the online demo](https://dohyeondk.github.io/tiny-grand) · [API guide](docs/api.md) · [Offline demo](#try-the-offline-demo)
 
@@ -76,7 +76,9 @@ npm ci
 npm run demo
 ```
 
-Open `build/demo.html` in your browser. Drop a [MIDI file](docs/api.md#midi-file-support) onto the page or choose **Open MIDI**, then press **Play**. Your file stays on your device.
+`npm run demo` embeds the player and the full sample bank in `build/demo.html` (about 7.7 MB).
+
+Open the file in your browser. Drop a [MIDI file](docs/api.md#midi-file-support) onto the page or choose **Open MIDI**, then press **Play**. Your file stays on your device.
 
 - Press **Space** to play or pause and **←** or **→** to skip five seconds.
 - Open **Loop** and use **Set A** and **Set B** to mark a passage.

@@ -2,7 +2,9 @@
 
 ## Host the player
 
-Serve `index.html` and `samples/` together over HTTPS or on localhost. The player includes the interface and engine. Recordings load on demand. Choose **Synth** to play without downloading any recordings.
+Serve `index.html` and `samples/` together over HTTPS or on localhost. The player includes the interface and engine.
+
+The full sample bank is 5.74 MB. The player loads its 150 stereo piano recordings on demand. Choose **Synth** to play without downloading any recordings.
 
 ## Use the library
 

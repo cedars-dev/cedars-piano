@@ -4,12 +4,66 @@ Tiny Grand is a sampled grand piano for the browser. Play MIDI files, loop a pas
 
 The library uses Web Audio, includes about 12 MB of samples, and has no runtime dependencies.
 
-[Play the online demo](https://dohyeondk.github.io/tiny-grand)
+[Play the online demo](https://dohyeondk.github.io/tiny-grand) · [API guide](docs/api.md) · [Offline demo](#try-the-offline-demo)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/player-dark.png">
   <img src="docs/player.png" alt="Tiny Grand playing Merry Christmas Mr. Lawrence, with falling notes and highlighted keys">
 </picture>
+
+## Use the library
+
+```sh
+npm install tiny-grand
+```
+
+```js
+import { Piano } from "tiny-grand";
+
+const piano = new Piano();
+await piano.playNote(60); // Middle C
+```
+
+Start audio in response to a click, tap or key press.
+
+### Play a MIDI file
+
+Pass a URL or a browser `File` to `play()`.
+
+```js
+await piano.play("/music/prelude.mid");
+```
+
+Use `load()` to select a piece without starting playback. This example loops from 8 to 12 seconds at half speed.
+
+```js
+await piano.load("/music/prelude.mid");
+piano.loop = { start: 8, end: 12 };
+piano.playbackRate = 0.5;
+await piano.play();
+```
+
+See the [API guide](docs/api.md) for playback controls, live input, custom pieces and configuration.
+
+### Using a bundler
+
+Your [bundler](docs/api.md#using-a-bundler) copies the recordings into your build. The browser fetches them as needed. To leave them out of the build, use [synth-only mode](docs/api.md#synth-only-mode).
+
+### Plain HTML
+
+Serve `dist/` and `samples/` from `node_modules/tiny-grand/` alongside your HTML file. In `<script type="module">`, use this import.
+
+```js
+import { Piano } from "./dist/index.js";
+```
+
+Include a link to the [sample credits](#credits-and-licenses) as shown in the [complete HTML example](docs/release.md#use-the-library).
+
+```html
+<a href="./samples/credits.txt">Piano and reverb credits (CC BY 4.0)</a>
+```
+
+For synthesized sound only, use `new Piano({ synthOnly: true })`. You can omit `samples/` and the credits link.
 
 ## Try the offline demo
 
@@ -22,62 +76,13 @@ npm ci
 npm run demo
 ```
 
-`npm run demo` creates a standalone `build/demo.html`. Open it in your browser to play the on-screen keys offline.
-
-To play a [MIDI file](docs/api.md#midi-file-support), click **Open MIDI** to choose a `.mid` or `.midi` file, or drop it onto the page. Then press **Play**. Your file stays on your device.
+Open `build/demo.html` in your browser. Drop a [MIDI file](docs/api.md#midi-file-support) onto the page or choose **Open MIDI**, then press **Play**. Your file stays on your device.
 
 - Press **Space** to play or pause and **←** or **→** to skip five seconds.
 - Open **Loop** and use **Set A** and **Set B** to mark a passage.
-- Play along with **A S D F G H J K** for white keys and **W E T Y U** for black keys.
-- Press **Z** to move down an octave or **X** to move up. A blue line marks the current range.
+- Play the white keys with **A S D F G H J K** and the black keys with **W E T Y U**. Press **Z** or **X** to change octaves.
 - Choose **Samples** for the recorded piano or **Synth** for synthesized sound.
-- Press **?** to see shortcuts. To connect a MIDI keyboard, choose **Enable MIDI input** in that dialog and allow access when prompted.
-
-## Use the library
-
-```sh
-npm install tiny-grand
-```
-
-Import the piano in your browser code. Your [bundler](docs/api.md#using-a-bundler) copies the recordings into the build. The browser fetches them as you play.
-
-```js
-import { Piano } from "tiny-grand";
-
-const piano = new Piano();
-document.addEventListener("click", () => piano.playNote(60));
-```
-
-For [synth-only apps](docs/api.md#synth-only-mode), import from `tiny-grand/engine` to leave the recordings out of the build.
-
-### Plain HTML
-
-Serve `dist/` and `samples/` from `node_modules/tiny-grand/` alongside this `index.html`.
-
-```html
-<input type="file" accept=".mid,.midi" id="file">
-<button id="stop">Stop</button>
-<a href="./samples/credits.txt">Piano and reverb credits (CC BY 4.0)</a>
-
-<script type="module">
-  import { Piano } from "./dist/index.js";
-
-  const piano = new Piano();
-  document.querySelector("#file").onchange = async event => {
-    const file = event.target.files[0];
-    if (file) await piano.play(file);
-  };
-  document.querySelector("#stop").onclick = () => piano.stop();
-</script>
-```
-
-Choosing a file starts playback while samples load. By default, the piano shifts the closest loaded recording to the requested pitch. It uses synthesis only until the first recording is ready.
-
-For a synth-only player, use `new Piano({ synthOnly: true })`, serve just `dist/` and omit the sample credits link. If you let users switch to recordings, see [Credits and licenses](#credits-and-licenses).
-
-Set `piano.reverb = 0.5` during playback to match the demo’s reverb. Use `new Piano({ reverb: 0 })` to start dry and skip the hall download.
-
-See the [API guide](docs/api.md) for bundler setup, playback controls, custom pieces, and Web MIDI.
+- Press **?** to see shortcuts. To connect a MIDI keyboard, choose **Enable MIDI input** in that dialog.
 
 ## Development
 

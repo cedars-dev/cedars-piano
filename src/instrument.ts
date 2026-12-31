@@ -26,7 +26,8 @@ export type EmbeddedBank = {
 };
 export type Sample = Model & { root: number; velocity: number; audio: AudioBuffer; body?: AudioBuffer };
 type Samples = Map<string, Sample>;
-const openingRequests = 6;
+const middleC = "60-9";
+const parallelDecodes = 4;
 type Voice = {
   pitch: number; start: number; end: number;
   resonances?: OscillatorNode[];
@@ -214,9 +215,8 @@ function resonate(context: AudioContext, out: AudioNode, other: Voice, key: Voic
 
 export class Instrument {
   private sampling = new AbortController();
-  private manifest?: Promise<Manifest>;
+  private loading?: Promise<void>;
   private models?: Manifest;
-  private pending = new Map<string, Promise<Sample>>();
   readonly recordings: Samples = new Map();
   private synthetic: Samples = new Map();
   private hall?: Promise<void>;
@@ -228,14 +228,20 @@ export class Instrument {
   private bank?: EmbeddedBank | string;
 
   constructor(readonly context: AudioContext, bank: EmbeddedBank | string | URL | undefined, private volume: number,
-    private reverbLevel = 1, readonly instant = true, private synthOnly = false,
+    private reverbLevel = 1, private synthOnly = false,
     private readonly onFirstRecording?: () => void) {
     if (bank !== undefined) this.bank = typeof bank === "object" && "files" in bank ? bank : String(bank).replace(/\/+$/, "");
   }
 
+  cancelLoading() {
+    this.sampling.abort();
+    this.loading = undefined;
+    this.hall = undefined;
+  }
+
   setSynthOnly(enabled: boolean) {
     this.synthOnly = enabled;
-    if (enabled) this.sampling.abort();
+    if (enabled) this.cancelLoading();
     else this.sampling = new AbortController();
     for (const update of this.reverbUpdates) update();
   }
@@ -247,28 +253,29 @@ export class Instrument {
 
   setReverb(value: number, onError: (error: unknown) => void) {
     this.reverbLevel = value;
-    if (!this.synthOnly && value && this.manifest && !this.hall) {
+    if (!this.synthOnly && value && this.recordings.size && !this.impulse && !this.hall) {
       const { signal } = this.sampling;
-      this.loadHall().catch(error => { if (!signal.aborted) onError(error); });
+      this.loadHall(signal).catch(error => { if (!signal.aborted) onError(error); });
     } else for (const update of this.reverbUpdates) update();
   }
 
-  private async download(path: string, priority: RequestPriority) {
+  private async download(path: string, signal: AbortSignal, priority: RequestPriority) {
     const url = this.bank === undefined ? sampleUrl(path) : this.bank + "/" + path;
-    const response = await fetch(url, { signal: this.sampling.signal, priority });
+    const response = await fetch(url, { signal, priority });
     if (!response.ok) throw new Error("Missing piano asset: " + path);
     return response;
   }
 
-  private async decodeAudio(path: string, inline: (bank: EmbeddedBank) => string | undefined | Promise<string | undefined>,
-    priority: RequestPriority = "auto") {
+  private async decodeAudio(path: string, signal: AbortSignal,
+    inline: (bank: EmbeddedBank) => string | undefined | Promise<string | undefined>, priority: RequestPriority = "auto") {
     if (typeof this.bank !== "object") {
-      const response = await this.download(path, priority);
+      const response = await this.download(path, signal, priority);
       return this.context.decodeAudioData(await response.arrayBuffer());
     }
     if (this.bank.ready) await this.bank.ready;
+    signal.throwIfAborted();
     const encoded = await inline(this.bank);
-    this.sampling.signal.throwIfAborted();
+    signal.throwIfAborted();
     if (!encoded) throw new Error("Missing piano asset: " + path);
     if ("fromBase64" in Uint8Array && typeof Uint8Array.fromBase64 === "function") {
       return this.context.decodeAudioData(Uint8Array.fromBase64(encoded).buffer);
@@ -279,131 +286,81 @@ export class Instrument {
     return this.context.decodeAudioData(bytes.buffer);
   }
 
-  private loadHall() {
-    return this.hall ??= this.decodeAudio("st-pauls.flac", bank => bank.hall).then(impulse => {
+  private loadHall(signal: AbortSignal) {
+    return this.hall ??= this.decodeAudio("st-pauls.flac", signal, bank => bank.hall).then(impulse => {
+      signal.throwIfAborted();
       if (impulse.numberOfChannels !== 2) throw new Error("Invalid stereo hall: st-pauls.flac");
       this.impulse = impulse;
       for (const update of this.reverbUpdates) update();
     }).catch(error => {
-      this.hall = undefined;
+      if (!signal.aborted) this.hall = undefined;
       throw error;
     });
   }
 
-  private async readManifest(): Promise<Manifest> {
-    if (typeof this.bank !== "object") return (await this.download("bank.json", "high")).json();
-    if (this.bank.ready) await this.bank.ready;
+  private async readManifest(signal: AbortSignal): Promise<Manifest> {
+    if (typeof this.bank !== "object") return (await this.download("bank.json", signal, "high")).json();
+    await this.bank.ready;
     return this.bank.bank;
   }
 
-  private loadManifest() {
-    return this.manifest ??= this.readManifest().then(bank => {
-      // Future strikes can now use the piano's measured partials.
-      this.synthetic.clear();
-      this.models = bank;
-      return bank;
-    }).catch(error => {
-      this.manifest = undefined;
-      throw error;
-    });
-  }
-
   async load() {
-    await Promise.all([this.loadManifest(), this.reverbLevel && this.loadHall()]);
-  }
-
-  private async decode(id: string) {
-    // A key's filename is known before its loop and voicing data arrive.
-    const opening = this.pending.size + this.recordings.size < openingRequests;
-    const [bank, audio] = await Promise.all([
-      this.loadManifest(),
-      this.decodeAudio(id + ".mp3", bank => bank.files[id] ?? bank.waitForSample?.(id), opening ? "high" : "auto"),
-    ]);
-    this.sampling.signal.throwIfAborted();
-    const model = bank[id];
-    if (!model) throw new Error("Unknown piano sample: " + id);
-    if (audio.numberOfChannels !== 2 || audio.duration < model.end) throw new Error("Invalid piano sample: " + id);
-    balanceSample(audio);
-    const key = sampleKey(id);
-    return { ...model, ...key, audio, body: stringBody(this.context, key.root, model) };
-  }
-
-  private request(id: string) {
-    let loading = this.pending.get(id);
-    if (!loading) {
-      loading = this.decode(id).then(sample => {
-        this.recordings.set(id, sample);
-        this.synthetic.delete(id);
-        // Don't leave a queue of synthesized notes playing until the next
-        // timer tick in a throttled tab.
-        if (this.instant && !this.synthOnly && this.recordings.size === 1) this.onFirstRecording?.();
-        return sample;
-      }).finally(() => this.pending.delete(id));
-      this.pending.set(id, loading);
-    }
-    return loading;
-  }
-
-  // Each recording becomes usable independently. One stalled download must
-  // never hold up a later key or the dry signal while the hall is loading.
-  warm(notes: readonly Key[]) {
     if (this.synthOnly) return;
-    if (!this.manifest) this.loadManifest().catch(() => {});
-    if (this.reverbLevel && !this.hall) this.loadHall().catch(() => {});
-    for (const note of notes) {
-      const id = sampleId(note);
-      if (!this.recordings.has(id) && !this.pending.has(id)) this.request(id).catch(() => {});
-    }
-  }
-
-  async start(notes: readonly Key[], signal?: AbortSignal) {
-    if (this.synthOnly) return;
-    if (!this.instant) return this.prepare(notes, signal);
-    this.warm(notes);
-    // Give an MP3 already in memory a short chance to decode on a cold
-    // attack. Never wait for the network or the rest of the passage.
-    if (notes.length && typeof this.bank === "object") {
-      const id = sampleId(notes[0]);
-      const first = this.pending.get(id);
-      if (first && this.bank.files[id]) {
-        await Promise.race([first.catch(() => {}), new Promise(done => setTimeout(done, 12))]);
-      }
-    }
-  }
-
-  async prepare(notes: readonly Key[], signal?: AbortSignal) {
-    if (this.synthOnly) return;
-    const sampling = this.sampling.signal;
-    const stop = signal ? AbortSignal.any([signal, sampling]) : sampling;
-    stop.throwIfAborted();
-    // Switching to synthesis can unblock a key or a piece even if an
-    // embedded bank has stalled before delivering its index.
-    let cancel: () => void;
-    const aborted = new Promise<never>((_, reject) => {
-      cancel = () => reject(stop.reason);
-      stop.addEventListener("abort", cancel, { once: true });
-    });
+    const { signal } = this.sampling;
     try {
-      await Promise.race([this.prepareRecordings(notes, stop), aborted]);
+      if (!this.loading) {
+        // An incomplete HTML stream can leave a sample promise pending indefinitely.
+        const canceled = new Promise<void>(done => signal.addEventListener("abort", () => done(), { once: true }));
+        this.loading = Promise.race([this.loadBank(signal), canceled]);
+      }
+      await this.loading;
+      if (!signal.aborted && this.reverbLevel) await this.hall;
     } catch (error) {
-      if (!sampling.aborted) throw error;
-    } finally {
-      stop.removeEventListener("abort", cancel!);
+      if (!signal.aborted) {
+        this.loading = undefined;
+        throw error;
+      }
     }
-    signal?.throwIfAborted();
   }
 
-  private async prepareRecordings(notes: readonly Key[], signal: AbortSignal) {
-    const ids = [...new Set(notes.map(sampleId))].filter(id => !this.recordings.has(id));
-    let next = 0;
-    const worker = async () => {
-      while (next < ids.length) {
-        signal.throwIfAborted();
-        const id = ids[next++];
-        if (!this.recordings.has(id)) await this.request(id);
+  private async loadBank(signal: AbortSignal) {
+    const manifest = this.models ?? this.readManifest(signal);
+    let failure: unknown;
+    const recordFailure = (error: unknown) => { failure ??= error; };
+    const load = async (id: string) => {
+      if (this.recordings.has(id)) return;
+      const [bank, audio] = await Promise.all([
+        manifest,
+        this.decodeAudio(id + ".mp3", signal, bank => bank.files[id] ?? bank.waitForSample?.(id),
+          id === middleC ? "high" : "auto"),
+      ]);
+      signal.throwIfAborted();
+      const model = bank[id];
+      if (!model || audio.numberOfChannels !== 2 || audio.duration < model.end) {
+        throw new Error("Invalid piano sample: " + id);
       }
+      balanceSample(audio);
+      const key = sampleKey(id);
+      this.recordings.set(id, { ...model, ...key, audio });
+      if (this.recordings.size === 1) this.onFirstRecording?.();
     };
-    await Promise.all([this.load(), ...Array.from({ length: Math.min(openingRequests, ids.length) }, worker)]);
+
+    // Fetch middle C alongside the hosted index. A partial inline bank
+    // may omit it, in which case start with the available recordings.
+    if (typeof this.bank !== "object" || middleC in await manifest) await load(middleC).catch(recordFailure);
+    const bank = await manifest;
+    signal.throwIfAborted();
+    this.models = bank;
+    this.synthetic.clear();
+    const ids = Object.keys(this.models).filter(id => id !== middleC && !this.recordings.has(id));
+    const worker = async () => {
+      while (ids.length && !signal.aborted) await load(ids.shift()!).catch(recordFailure);
+    };
+    await Promise.all([
+      this.reverbLevel && !this.impulse && this.loadHall(signal).catch(recordFailure),
+      ...Array.from({ length: parallelDecodes }, worker),
+    ]);
+    if (failure) throw failure;
   }
 
   connect(level = 1) {
@@ -492,8 +449,11 @@ export class Instrument {
     const id = sampleId(note);
     if (!this.synthOnly) {
       const recording = this.recordings.get(id) ?? nearest(this.recordings, note.pitch, strikeVelocity(note));
-      // Leave the requested ID free for the real recording, even after a failed load.
-      if (recording) return recording;
+      if (recording) {
+        // Only build coupled strings for recordings we actually play.
+        recording.body ??= stringBody(this.context, recording.root, recording);
+        return recording;
+      }
     }
     let model = this.synthetic.get(id);
     if (!model) {

@@ -22,7 +22,7 @@ export class LiveKeyboard {
   }
 
   // Register the key synchronously. A pedal or note-off can arrive while its
-  // first sample is still being decoded, especially on a hardware keyboard.
+  // audio context is still resuming, especially on a hardware keyboard.
   press(pitch: number, velocity: number, channel: number, duration?: number) {
     checkChannel(channel);
     const board = this.boards[channel];
@@ -52,7 +52,7 @@ export class LiveKeyboard {
       if (queue && index >= 0) queue.splice(index, 1);
     };
 
-    const ready = Promise.all([audio.start([key]), ctx.resume()]).then(() => {
+    const ready = ctx.resume().then(() => {
       if (generation !== this.generation) return;
       this.bus ??= audio.connect();
       const { gate, set } = damperGate(ctx, this.bus.out, pitch);

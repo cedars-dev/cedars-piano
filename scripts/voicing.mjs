@@ -36,8 +36,10 @@ try {
           const keys = Array.from({ length: 88 }, (_, i) => ({ pitch: 21 + i, velocity }));
           const stride = Math.round(rate * 0.9);
           const ctx = new OfflineAudioContext(2, stride * keys.length, rate);
-          const engine = new Instrument(ctx, { ...window.pianoBank, bank }, 1, reverb);
-          await engine.prepare(keys);
+          const ids = new Set(["60-9", ...keys.map(sampleId)]);
+          const layer = Object.fromEntries([...ids].map(id => [id, bank[id]]));
+          const engine = new Instrument(ctx, { ...window.pianoBank, bank: layer }, 1, reverb);
+          await engine.load();
           const bus = engine.connect();
           keys.forEach((key, i) => engine.sound(engine.sampleFor(key), bus.out, key, i * stride / rate, 0.26));
           const audio = await ctx.startRendering();

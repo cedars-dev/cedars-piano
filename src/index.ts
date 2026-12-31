@@ -1,4 +1,4 @@
-import { Instrument, playbackGain, sampleId, type EmbeddedBank, type Sample } from "./instrument.js";
+import { Instrument, playbackGain, type EmbeddedBank, type Sample } from "./instrument.js";
 import { checkMidiSize, includePedalHolds, parseMidi, readMidi, type Piece, type Note } from "./midi.js";
 import { LiveKeyboard } from "./live.js";
 import { checkChannel, emptyPedals, perform, stateAt, type Pedal, type Performance } from "./pedals.js";
@@ -20,33 +20,11 @@ export interface PianoOptions {
   normalize?: boolean;
   /** Reverb level from 0 (dry, skips the hall download) to 1 (default). */
   reverb?: number;
-  /** Start immediately (default), or wait for recordings for the opening or the whole piece. */
-  preload?: "instant" | "opening" | "piece";
-  /** Report asynchronous playback, reverb and MIDI input errors. */
+  /** Report sample loading, playback and MIDI input errors. */
   onError?: (error: unknown) => void;
 }
 
 type Loop = Readonly<{ start: number; end: number }>;
-// Keep a full window of playable audio in reserve while the next one loads.
-const bufferSeconds = 4;
-
-// Include notes already ringing at a seek and the next loop entrance.
-// A short loop only needs to be prepared once, even at high speed.
-function passage(piece: Performance, start: number, length: number, loop: Loop | null) {
-  const notes: Performance["notes"] = [];
-  const right = loop?.end ?? piece.duration;
-  const collect = (from: number, to: number) => {
-    for (const note of piece.notes) {
-      if (note.start >= right || note.start > to) break;
-      if (note.stop > from) notes.push(note);
-    }
-  };
-  collect(start, start + length);
-  if (loop && start + length >= right && start > loop.start) {
-    collect(loop.start, Math.min(start, loop.start + (start + length - right)));
-  }
-  return notes;
-}
 
 function range(value: number, low: number, high: number) {
   if (!Number.isFinite(value) || value < low || value > high) {
@@ -95,8 +73,6 @@ export class Piano {
   private instrument?: Instrument;
   private bank?: string | URL | EmbeddedBank;
   private synth: boolean;
-  private warming = new AbortController();
-  private readonly mode: NonNullable<PianoOptions["preload"]>;
   private readonly onError: (error: unknown) => void;
   private piece?: Performance;
   private readonly normalize: boolean;
@@ -121,16 +97,21 @@ export class Piano {
     this.bank = options.samples;
     this.synth = options.synthOnly ?? false;
     this.normalize = options.normalize ?? false;
-    this.mode = options.preload ?? "instant";
     this.onError = options.onError ?? console.error;
     this.reverbLevel = range(options.reverb ?? 1, 0, 1);
     this.level = range(options.volume ?? 1, 0, 1);
+    // Decode before the first gesture, but leave audio playback locked.
+    this.startLoading();
+  }
+
+  private startLoading() {
+    if (!this.synth && typeof AudioContext !== "undefined") this.preload().catch(this.onError);
   }
 
   private get audio() {
     if (this.closed) throw new Error("Piano has been disposed.");
     return this.instrument ??= new Instrument(new AudioContext({ latencyHint: "interactive" }),
-      this.bank, this.level, this.reverb, this.mode === "instant", this.synth,
+      this.bank, this.level, this.reverb, this.synth,
       () => this.transport?.refresh());
   }
 
@@ -148,6 +129,7 @@ export class Piano {
     if (this.synth === value) return;
     this.synth = value;
     this.instrument?.setSynthOnly(value);
+    if (!value && !this.closed) this.startLoading();
     this.transport?.refresh(true);
   }
 
@@ -200,10 +182,14 @@ export class Piano {
     this.jump(time);
   }
 
-  /** Call on a user gesture to unlock audio. Samples are decoded on demand. */
+  /** Call on a user gesture to unlock audio. */
   async unlockAudio() {
-    const audio = this.audio;
-    await Promise.all([audio.context.resume(), audio.start([])]);
+    await this.audio.context.resume();
+  }
+
+  /** Wait for the sample bank that starts loading at construction. */
+  async preload() {
+    if (!this.synth) await this.audio.load();
   }
 
   /** Select a file or piece without starting audio. Returns the score for inspection. */
@@ -235,28 +221,10 @@ export class Piano {
   }
 
   private select(piece: Performance, gain = playbackGain(piece.notes, this.normalize)) {
-    this.warming.abort();
-    this.warming = new AbortController();
     this.piece = piece;
     this.pieceGain = gain;
     this.region = null;
     this.position = 0;
-  }
-
-  /** Decode the whole piece, or just the next few seconds at playback speed. */
-  async preload(seconds?: number) {
-    if (!this.piece) throw new Error("Select a piece before preloading.");
-    if (this.synth) return;
-    const { signal } = this.warming;
-    const at = this.currentTime;
-    const start = at >= this.duration ? 0 : at;
-    const notes = seconds === undefined ? this.piece.notes
-      : passage(this.piece, start, range(seconds, 0, Number.MAX_VALUE) * this.rate, this.loop);
-    try {
-      await this.audio.prepare(notes, signal);
-    } catch (error) {
-      if (!signal.aborted) throw error;
-    }
   }
 
   /** Start a MIDI file or piece, or resume the selected piece. Resolves when playback starts. */
@@ -283,10 +251,6 @@ export class Piano {
       signal.throwIfAborted();
       const { resume } = request;
       const start = resume && this.position < piece.duration ? this.position : 0;
-      const required = this.mode === "piece" ? piece.notes
-        : passage(piece, start, bufferSeconds * this.rate, resume ? this.loop : null);
-      await audio.start(required, signal);
-      signal.throwIfAborted();
       if (!resume) this.select(piece);
       this.schedule(start);
     } catch (error) {
@@ -300,10 +264,9 @@ export class Piano {
     const loop = this.loop;
     if (loop && (seconds < loop.start || seconds >= loop.end)) seconds = loop.start;
     this.position = seconds;
-    // A seek can supersede a stalled sample. Leave a pending MIDI import alone.
+    // A pending resume reads the new position after audio unlocks.
     if (this.request?.resume) {
-      if (seconds < this.duration) void this.begin().catch(this.onError);
-      else this.interrupt("cut");
+      if (seconds >= this.duration) this.interrupt("cut");
       return;
     }
     const playing = !!this.transport;
@@ -323,13 +286,9 @@ export class Piano {
     const at = audio.context.currentTime + 0.035;
     const origin = at - start / speed;
     const active = new Map<() => void, { when: number; cycle: number; index: number; sample: Sample }>();
-    const ahead = new AbortController();
-    const reserve = bufferSeconds * speed;
-    // Schedule through throttled timers when every attack has a playable voice.
-    const lookahead = (this.mode === "opening" ? 0.45 : 1.5) * speed;
-    let buffered = start;
+    // Schedule through throttled timers.
+    const lookahead = 1.5 * speed;
     const cancel = (letRing: boolean) => {
-      ahead.abort();
       if (letRing && this.reverb) {
         this.cutTail = bus.ringOut(() => { this.cutTail = undefined; });
       } else bus.silence();
@@ -357,23 +316,12 @@ export class Piano {
     };
     // Schedule on the audio clock. A dropped animation frame cannot delay a note.
     const tick = (modeChanged = false) => {
-      if (modeChanged) buffered = 0;
-      if (modeChanged || (audio.instant && !this.synth && samples.size !== loaded)) {
+      if (modeChanged || (!this.synth && samples.size !== loaded)) {
         loaded = samples.size;
         rewind(modeChanged);
       }
       const now = Math.max(start, (audio.context.currentTime - origin) * speed);
       const until = now + lookahead;
-      if (!this.synth && this.mode !== "piece" && now + reserve >= buffered && (looping || buffered < right)) {
-        // Decode in score order several seconds ahead of the audio scheduler.
-        const from = looping ? left + (now - left) % span : now;
-        const upcoming = passage(piece, from, 2 * reserve, this.loop);
-        buffered = now + 2 * reserve;
-        if (audio.instant) audio.warm(upcoming);
-        else audio.prepare(upcoming, ahead.signal).catch(() => {
-          // A failed speculative fetch is retried at the playhead below.
-        });
-      }
       if (looping && cycle + right <= now) {
         cycle = Math.floor((now - left) / span) * span;
         next = 0;
@@ -385,12 +333,6 @@ export class Piano {
           const hit = Math.max(now, cycle + left, cycle + note.start);
           const remaining = cycle + Math.min(note.stop, right) - hit;
           if (remaining > 0.003) {
-            if (!this.synth && !audio.instant && !samples.has(sampleId(note))) {
-              // Leave the cursor on this attack. If its deadline approaches,
-              // freeze the clock and resume from the same position once ready.
-              if (hit <= now + 0.08 * speed) void this.begin().catch(this.onError);
-              return;
-            }
             const elapsed = (hit - (cycle + note.start)) / speed;
             const when = origin + hit / speed;
             const sample = audio.sampleFor(note);
@@ -410,8 +352,7 @@ export class Piano {
         this.halt("finish");
       }
     };
-    const finish = () => { ahead.abort(); bus.finish(); };
-    this.transport = { start, at, cancel, refresh: tick, finish, timer: window.setInterval(tick, 32) };
+    this.transport = { start, at, cancel, refresh: tick, finish: bus.finish, timer: window.setInterval(tick, 32) };
     tick();
   }
 
@@ -491,10 +432,10 @@ export class Piano {
     if (this.closed) return;
     this.interrupt("cut");
     this.closed = true;
-    this.warming.abort();
     this.keyboard.dispose();
     const instrument = this.instrument;
     this.instrument = undefined;
+    instrument?.cancelLoading();
     await instrument?.context.close();
   }
 }

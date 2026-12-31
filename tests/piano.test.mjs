@@ -67,83 +67,6 @@ test("Standard ships only the indexed recordings and stays below 6 MB", () => {
   assert.ok(bytes < 6_000_000, `Standard is ${bytes} bytes`);
 });
 
-test("preloading shares work, never starts playback and discards a replaced piece", async t => {
-  let decodes = 0;
-  globalThis.AudioContext = class {
-    async decodeAudioData() {
-      decodes++;
-      return { numberOfChannels: 2, duration: 6, sampleRate: 48000, getChannelData: () => new Float32Array(8) };
-    }
-    createBuffer(_, frames) { return { getChannelData: () => new Float32Array(frames) }; }
-    close() {}
-  };
-  t.after(() => { delete globalThis.AudioContext; });
-  const piano = new Piano({ samples: { bank, files: { "60-9": "AA==" } }, reverb: 0 });
-  const piece = pitch => ({ duration: 1, notes: [{ pitch, velocity: 70, start: 0, stop: 1 }] });
-  await assert.rejects(piano.preload(), /Select a piece/);
-  piano.setPiece(piece(72));
-  const stale = piano.preload();
-  piano.setPiece(piece(60));
-  await Promise.all([stale, piano.preload(), piano.preload()]);
-  await piano.preload();
-  assert.equal(decodes, 1);
-  assert.equal(piano.state, "stopped");
-  assert.equal(piano.currentTime, 0);
-  await piano.dispose();
-});
-
-test("new Piano() unlocks audio without waiting for the bank or hall", async t => {
-  let resumed = false;
-  globalThis.AudioContext = class {
-    resume() { resumed = true; }
-    close() {}
-  };
-  t.after(() => { delete globalThis.AudioContext; });
-  const requests = [];
-  t.mock.method(globalThis, "fetch", (url, { signal }) => {
-    requests.push(new URL(url).pathname.split("/").at(-1));
-    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-  });
-  const piano = new Piano();
-  let ready = false;
-  const loading = piano.unlockAudio().then(() => { ready = true; });
-  await new Promise(resolve => setImmediate(resolve));
-  try {
-    assert.ok(resumed && ready);
-    assert.deepEqual(requests, ["bank.json", "st-pauls.flac"]);
-  } finally {
-    piano.synthOnly = true;
-    await loading;
-    await piano.dispose();
-  }
-});
-
-test("the package fetches opening notes alongside the index, once per recording", async t => {
-  mockAudio(t);
-  const { promise, resolve } = Promise.withResolvers();
-  const requests = [];
-  t.mock.method(globalThis, "fetch", async (url, { priority }) => {
-    const file = new URL(url).pathname.split("/").at(-1);
-    assert.equal(url, new URL("../samples/" + file, import.meta.url).href);
-    requests.push([file, priority]);
-    if (file === "bank.json") await promise;
-    return new Response(read(file));
-  });
-  const piano = new Piano({ reverb: 0 });
-  const note = (pitch, start) => ({ pitch, start, stop: start + 0.2, velocity: 68 });
-  piano.setPiece({ notes: [note(60, 0), note(61, 0.1), note(63, 0.4), note(72, 5)], duration: 6 });
-  const opening = piano.preload(1);
-  assert.deepEqual(requests, [["bank.json", "high"], ["60-9.mp3", "high"], ["63-9.mp3", "high"]]);
-  resolve();
-  await opening;
-  await piano.preload(1);
-  assert.equal(requests.length, 3);
-  await piano.preload();
-  assert.equal(requests.length, 4);
-  assert.equal(requests[3][0], "72-9.mp3");
-  await piano.dispose();
-});
-
 function mockAudio(t) {
   const context = {
     resume: async () => {},
@@ -153,71 +76,108 @@ function mockAudio(t) {
   };
   globalThis.AudioContext = class { constructor() { return context; } };
   t.after(() => { delete globalThis.AudioContext; });
+  return context;
 }
 
-test("external samples use the selected directory, retry failed loads and share the cache", async t => {
+const smallBank = { "63-9": bank["63-9"], "60-9": bank["60-9"], "72-7": bank["72-7"] };
+
+test("opening the player decodes middle C first, then every recording without user input", async t => {
+  const context = mockAudio(t);
+  const { promise, resolve } = Promise.withResolvers();
+  const decoded = [];
+  const decode = context.decodeAudioData;
+  context.decodeAudioData = async bytes => {
+    decoded.push(new Uint8Array(bytes)[0]);
+    if (decoded.length === 1) await promise;
+    return decode(bytes);
+  };
+  const resume = t.mock.method(context, "resume");
+  const samples = { bank: smallBank, files: { "60-9": "AQ==", "63-9": "Ag==", "72-7": "Aw==" }, hall: "BA==" };
+  const piano = new Piano({ samples });
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(decoded, [1]);
+  resolve();
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(decoded.sort(), [1, 2, 3, 4]);
+  piano.setPiece({ duration: 1, notes: [{ pitch: 72, velocity: 55, start: 0, stop: 1 }] });
+  await Promise.all([piano.preload(), piano.preload()]);
+  assert.equal(decoded.length, 4);
+  assert.equal(resume.mock.callCount(), 0);
+  assert.equal(piano.state, "stopped");
+  assert.equal(piano.currentTime, 0);
+  await piano.dispose();
+});
+
+test("the package fetches middle C alongside the index and shares one background load", async t => {
   mockAudio(t);
-  const urls = [];
+  const { promise, resolve } = Promise.withResolvers();
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, { priority }) => {
+    const file = new URL(url).pathname.split("/").at(-1);
+    assert.equal(url, new URL("../samples/" + file, import.meta.url).href);
+    requests.push([file, priority]);
+    if (file === "bank.json") {
+      await promise;
+      return Response.json(smallBank);
+    }
+    return new Response(read(file));
+  });
+  const piano = new Piano({ reverb: 0 });
+  await piano.unlockAudio();
+  assert.deepEqual(requests, [["bank.json", "high"], ["60-9.mp3", "high"]]);
+  resolve();
+  await Promise.all([piano.preload(), piano.preload()]);
+  assert.deepEqual(requests.map(([file]) => file), ["bank.json", "60-9.mp3", "63-9.mp3", "72-7.mp3"]);
+  await piano.dispose();
+});
+
+test("a missing middle C does not stop the bank, and retry only loads the missing file", async t => {
+  mockAudio(t);
+  const urls = [], errors = [];
   t.mock.method(globalThis, "fetch", async url => {
     urls.push(url);
-    if (url.endsWith(".mp3") && urls.filter(u => u.endsWith(".mp3")).length === 1) return new Response("", { status: 404 });
+    if (url.endsWith("bank.json")) return Response.json(smallBank);
+    if (url.endsWith("60-9.mp3") && urls.filter(u => u === url).length === 1) return new Response("", { status: 404 });
     return new Response(read(url.split("/").at(-1)));
   });
-  const piano = new Piano({ samples: "/sound/", preload: "opening" });
-  await Promise.all([piano.unlockAudio(), piano.unlockAudio()]);
-  assert.deepEqual(urls, ["/sound/bank.json", "/sound/st-pauls.flac"]);
-  await assert.rejects(piano.noteOn(60, 70), /Missing piano asset/);
-  // A new load and a simultaneous request for the same key share one response.
-  const first = piano.noteOn(60, 70);
-  const second = piano.noteOn(60, 70);
+  const piano = new Piano({ samples: "/sound/", onError: error => errors.push(error) });
+  await assert.rejects(piano.preload(), /Missing piano asset: 60-9.mp3/);
+  assert.equal(errors.length, 1);
+  assert.deepEqual(urls, ["/sound/bank.json", "/sound/60-9.mp3", "/sound/st-pauls.flac", "/sound/63-9.mp3", "/sound/72-7.mp3"]);
+  await piano.preload();
+  assert.equal(urls.length, 6);
+  assert.equal(urls.at(-1), "/sound/60-9.mp3");
   await piano.dispose();
-  await Promise.all([first, second]);
-  assert.deepEqual(urls, ["/sound/bank.json", "/sound/st-pauls.flac", "/sound/60-9.mp3", "/sound/60-9.mp3"]);
   await assert.rejects(piano.unlockAudio(), /disposed/);
 });
 
-test("waiting for recordings requires the hall unless dry and retries after failure", async t => {
-  const urls = [];
-  globalThis.AudioContext = class {
-    resume() {}
-    close() {}
-    async decodeAudioData(bytes) {
-      assert.deepEqual(Buffer.from(bytes), read("st-pauls.flac"));
-      return { numberOfChannels: 2 };
-    }
-  };
-  t.after(() => { delete globalThis.AudioContext; });
-  let available = false;
+test("a dry piano skips the hall, loads it once when enabled and can recover from failure", async t => {
+  mockAudio(t);
+  const urls = [], errors = [];
   t.mock.method(globalThis, "fetch", async url => {
     urls.push(url);
-    if (!available && url.endsWith(".flac")) return new Response("", { status: 404 });
+    if (url.endsWith("bank.json")) return Response.json(smallBank);
+    if (url === "/standard/st-pauls.flac" && !errors.length) return new Response("", { status: 404 });
     return new Response(read(url.split("/").at(-1)));
   });
-  const dry = new Piano({ samples: "/dry", reverb: 0, preload: "opening" });
-  await dry.unlockAudio();
-  assert.deepEqual(urls, ["/dry/bank.json"]);
-  const piano = new Piano({ samples: "/standard", preload: "opening" });
-  await assert.rejects(piano.unlockAudio(), /Missing piano asset: st-pauls.flac/);
-  available = true;
+  const dry = new Piano({ samples: "/dry", reverb: 0 });
+  await dry.preload();
+  assert.ok(!urls.includes("/dry/st-pauls.flac"));
   dry.reverb = 0.4;
   dry.reverb = 0.7;
-  await dry.unlockAudio();
+  await dry.preload();
   dry.reverb = 0;
   dry.reverb = 1;
-  await dry.unlockAudio();
+  await dry.preload();
   assert.equal(urls.filter(u => u === "/dry/st-pauls.flac").length, 1);
   await dry.dispose();
-  await piano.unlockAudio();
+
+  const piano = new Piano({ samples: "/standard", onError: error => errors.push(error) });
+  await assert.rejects(piano.preload(), /Missing piano asset: st-pauls.flac/);
+  assert.equal(errors.length, 1);
+  await piano.preload();
   await piano.dispose();
   assert.equal(urls.filter(u => u === "/standard/st-pauls.flac").length, 2);
-
-  const samples = { bank, files: {} };
-  const embedded = new Piano({ samples, preload: "piece" });
-  await assert.rejects(embedded.unlockAudio(), /Missing piano asset: st-pauls.flac/);
-  await embedded.dispose();
-  const inlineDry = new Piano({ samples, reverb: 0, preload: "piece" });
-  await inlineDry.unlockAudio();
-  await inlineDry.dispose();
 });
 
 test("stop cancels pending MIDI without starting a stale performance", async t => {
@@ -247,7 +207,7 @@ test("playNote validates duration and MIDI values before opening audio", async (
 
 test("invalid playback sources reject without replacing the selected piece or loop", async t => {
   mockAudio(t);
-  const piano = new Piano();
+  const piano = new Piano({ synthOnly: true });
   await assert.rejects(piano.play(), /Select a piece/);
   piano.setPiece({ duration: 3, notes: [{ pitch: 60, velocity: 72, start: 0, stop: 1 }] });
   piano.loop = { start: 1, end: 2 };
@@ -261,17 +221,16 @@ test("invalid playback sources reject without replacing the selected piece or lo
 });
 
 test("Web MIDI reports note failures through the piano's error handler", async t => {
-  mockAudio(t);
+  const context = mockAudio(t);
+  context.resume = async () => { throw new Error("Audio unavailable"); };
   const errors = [];
-  const piano = new Piano({
-    samples: { bank, files: {} }, reverb: 0, preload: "opening", onError: error => errors.push(error),
-  });
+  const piano = new Piano({ synthOnly: true, onError: error => errors.push(error) });
   const input = new EventTarget();
   piano.attachMidiInput(input);
   input.dispatchEvent(Object.assign(new Event("midimessage"), { data: [0x90, 60, 68] }));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(errors.length, 1);
-  assert.match(errors[0].message, /Missing piano asset: 60-9.mp3/);
+  assert.match(errors[0].message, /Audio unavailable/);
   assert.deepEqual(piano.liveKeys, []);
   assert.equal(piano.state, "stopped");
   await piano.dispose();
@@ -280,9 +239,10 @@ test("Web MIDI reports note failures through the piano's error handler", async t
 test("synth-only skips assets and can interrupt a pending sample load", async t => {
   globalThis.AudioContext = class { resume() {} close() {} };
   t.after(() => { delete globalThis.AudioContext; });
-  const urls = [];
+  const urls = [], signals = [];
   t.mock.method(globalThis, "fetch", (url, { signal }) => {
     urls.push(url);
+    signals.push(signal);
     return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
   });
   const piano = new Engine({ synthOnly: true, samples: "/bank" });
@@ -294,11 +254,33 @@ test("synth-only skips assets and can interrupt a pending sample load", async t 
   assert.deepEqual(urls, []);
   piano.synthOnly = false;
   const loading = piano.preload();
-  assert.deepEqual(urls, ["/bank/bank.json", "/bank/st-pauls.flac", "/bank/60-7.mp3"]);
+  assert.deepEqual(urls, ["/bank/bank.json", "/bank/60-9.mp3"]);
   piano.synthOnly = true;
   await loading;
   await piano.unlockAudio();
-  assert.equal(urls.length, 3);
+  assert.equal(urls.length, 2);
+  assert.ok(signals.every(signal => signal.aborted));
+  piano.synthOnly = false;
+  assert.equal(urls.length, 4);
+  assert.ok(!signals.at(-1).aborted);
+  await piano.dispose();
+  assert.ok(signals.every(signal => signal.aborted));
+});
+
+test("switching to synth releases a wait on an incomplete HTML stream", async t => {
+  const context = mockAudio(t);
+  const decode = t.mock.method(context, "decodeAudioData");
+  const { promise, resolve } = Promise.withResolvers();
+  const samples = { bank: smallBank, files: {}, ready: promise };
+  const piano = new Piano({ samples, reverb: 0 });
+  const waiting = piano.preload();
+  piano.synthOnly = true;
+  await waiting;
+  samples.files = { "60-9": "AQ==", "63-9": "Ag==", "72-7": "Aw==" };
+  resolve();
+  piano.synthOnly = false;
+  await piano.preload();
+  assert.equal(decode.mock.callCount(), 3);
   await piano.dispose();
 });
 

@@ -1,5 +1,5 @@
 import { testTransport } from "./transport-test.mjs";
-import { testProgressiveDemo, testSampleWindows, testSynthOnly } from "./progressive-test.mjs";
+import { testProgressiveDemo, testSampleSelection, testSynthOnly } from "./progressive-test.mjs";
 import { testPedals } from "./pedal-test.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -22,9 +22,27 @@ try {
   await page.addInitScript(() => {
     const decode = AudioContext.prototype.decodeAudioData;
     window.decodes = 0;
-    AudioContext.prototype.decodeAudioData = function (...args) {
+    window.decoded = 0;
+    window.strikes = [];
+    const recordings = new WeakMap();
+    window.recordingId = bytes => {
+      if (!bytes) return "synth";
+      const encoded = btoa(String.fromCharCode(...new Uint8Array(bytes)));
+      const { files } = window.pianoBank;
+      return Object.keys(files).find(id => files[id] === encoded);
+    };
+    AudioContext.prototype.decodeAudioData = async function (...args) {
       window.decodes++;
-      return decode.apply(this, args);
+      const bytes = args[0].slice(0);
+      const buffer = await decode.apply(this, args);
+      recordings.set(buffer, bytes);
+      window.decoded++;
+      return buffer;
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.loop) window.strikes.push(recordings.get(this.buffer));
+      return start.apply(this, args);
     };
     const create = AudioContext.prototype.createWaveShaper;
     AudioContext.prototype.createWaveShaper = function () {
@@ -44,11 +62,14 @@ try {
   await page.goto(pathToFileURL("build/demo.html").href);
   const cdp = await page.context().newCDPSession(page);
   const { result } = await cdp.send("Runtime.evaluate", {
-    expression: `(() => {
+    expression: `(async () => {
+      // Wait for the first recording without granting user activation.
+      while (!window.decoded && performance.now() < 5000) await new Promise(requestAnimationFrame);
       const { x, y, width, height } = document.querySelector('.key[data-pitch="60"]').getBoundingClientRect();
       return [navigator.userActivation.hasBeenActive, x + width / 2, y + height / 2];
     })()`,
     returnByValue: true,
+    awaitPromise: true,
     userGesture: false,
   });
   const [active, x, y] = result.value;
@@ -56,6 +77,7 @@ try {
   await page.touchscreen.tap(x, y);
   await page.waitForFunction(() => window.amplitude?.() > 0.005, null, { timeout: 2500 });
   await page.waitForSelector(".key.active", { state: "detached" });
+  assert.equal(await page.evaluate(() => window.recordingId(window.strikes[0])), "60-9", "First tap should play middle C");
   await cdp.detach();
 
   // Regular attacks make a gap in first playback easy to detect.
@@ -128,7 +150,7 @@ try {
   assert.equal(await page.locator("main h1").count(), 0);
   assert.equal(await page.isVisible("#name"), false);
   assert.equal(await page.textContent("#duration"), "0:00");
-  assert.equal(await page.evaluate(() => window.decodes), 0);
+  await page.waitForFunction(() => window.decoded === 151);
   for (const id of ["play", "back", "forward", "loop", "seek", "speed"]) {
     assert.ok(await page.isDisabled("#" + id));
   }
@@ -141,7 +163,6 @@ try {
   assert.equal(await reverb.getAttribute("aria-valuetext"), "50%");
   await reverb.press("Home");
   assert.equal(await reverbLabel.innerText(), "0%");
-  assert.equal(await page.evaluate(() => window.decodes), 0);
   const mapped = page.locator(".key[aria-keyshortcuts]");
   assert.equal(await mapped.count(), 13);
   assert.ok(await mapped.evaluateAll(keys => keys.every(key => getComputedStyle(key, "::before").content === "none")));
@@ -149,9 +170,8 @@ try {
   await page.keyboard.down("a");
   await page.waitForSelector(".key.active[data-pitch='60']");
   await page.waitForFunction(() => window.amplitude?.() > 0.005);
-  assert.equal(await page.evaluate(() => window.decodes), 1);
   await reverb.press("End");
-  await page.waitForFunction(() => window.decodes === 2);
+  assert.equal(await page.evaluate(() => window.decodes), 151);
   assert.equal(await reverb.getAttribute("aria-valuetext"), "100%");
   assert.equal(await reverbLabel.innerText(), "100%");
   // Changing octaves affects new notes without moving a held key.
@@ -194,7 +214,7 @@ try {
   assert.equal(await page.isVisible("#choose"), false);
   assert.equal(await page.isVisible("#error"), false);
   assert.equal(await page.inputValue("#seek"), "0");
-  await page.waitForFunction(() => window.decodes > 1);
+  assert.equal(await page.evaluate(() => window.decodes), 151);
   // Changing appearance must also repaint notes when the playhead is stationary.
   const palette = () => page.evaluate(() => {
     const background = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
@@ -367,7 +387,7 @@ try {
   assert.equal(await page.evaluate(() => window.pianoBank.hall), hall.toString("base64"));
   // Exercise the public API independently from the demo's controls.
   const moduleCode = await readFile("dist/index.js", "utf8");
-  await testSampleWindows(page, moduleCode);
+  await testSampleSelection(page, moduleCode);
   await testPedals(page, moduleCode);
   await testTransport(page, moduleCode);
   const midi = writeMidi({
@@ -452,13 +472,7 @@ try {
 }
 
 async function testKeyVelocity(page) {
-  // Observe which recordings the keyboard requests, even on a cold start.
-  await page.evaluate(() => {
-    window.requested = new Set();
-    window.pianoBank.files = new Proxy(window.pianoBank.files, {
-      get(files, id) { window.requested.add(id); return files[id]; },
-    });
-  });
+  await page.waitForFunction(() => window.decoded === 151);
   const expected = [];
   for (const pitch of [60, 66]) {
     const key = page.locator(`.key[data-pitch="${pitch}"]`);
@@ -470,7 +484,7 @@ async function testKeyVelocity(page) {
       await page.waitForSelector(`.key.active[data-pitch="${pitch}"]`);
       await move(1 - depth); // Sliding within a held key keeps its initial velocity.
       expected.push(pitch + "-" + layer);
-      assert.deepEqual(await page.evaluate(() => [...window.requested]), expected);
+      assert.deepEqual(await page.evaluate(() => window.strikes.map(window.recordingId)), expected);
       await page.mouse.up();
       await page.waitForSelector(".key.active", { state: "detached" });
     }

@@ -21,10 +21,10 @@ npm install tiny-grand
 import { Piano } from "tiny-grand";
 
 const piano = new Piano();
-await piano.playNote(60); // Middle C
+document.querySelector("button").onclick = () => piano.playNote(60); // Middle C
 ```
 
-Start audio in response to a click, tap or key press.
+Create the piano when the page opens. It loads middle C first, then the rest of the bank in the background. Start audio on a click, tap or key press.
 
 ### Play a MIDI file
 
@@ -47,7 +47,7 @@ See the [API guide](docs/api.md) for playback controls, live input, custom piece
 
 ### Using a bundler
 
-Your [bundler](docs/api.md#using-a-bundler) copies the recordings into your build. The browser fetches them as needed. To leave them out of the build, use [synth-only mode](docs/api.md#synth-only-mode).
+Your [bundler](docs/api.md#using-a-bundler) copies the recordings into your build. To leave them out, use [synth-only mode](docs/api.md#synth-only-mode).
 
 ### Plain HTML
 

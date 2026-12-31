@@ -10,10 +10,12 @@ npm install tiny-grand
 import { Piano } from "tiny-grand";
 
 const piano = new Piano();
-await piano.playNote(60); // Middle C
+document.querySelector("button").onclick = () => piano.playNote(60); // Middle C
 ```
 
-Start audio in response to a click, tap or key press.
+`new Piano()` loads middle C first, then the rest of the bank in the background. You can play immediately on a click, tap or key press.
+
+Each new note uses the closest available recording until its exact match is ready. Synth fills in only before the first recording loads. Held notes keep their sound.
 
 ## Playback
 
@@ -40,7 +42,7 @@ const { duration } = await piano.load(file);
 | `await piano.play()` | Start or resume the selected piece. Resolves when playback starts. |
 | `piano.pause()` | Pause at the current position. |
 | `piano.stop()` | Stop and rewind to the start of the piece or loop. |
-| `await piano.preload(4)` | Prepare the next four seconds of samples. Omit the argument for the whole piece. |
+| `await piano.preload()` | Optional. Wait for the full sample bank to finish loading. |
 
 ### Seek and loop
 
@@ -124,16 +126,15 @@ const piano = new Piano({ volume: 0.8, reverb: 0.5 });
 | `volume` | `1` | Master volume from `0` to `1`. |
 | `reverb` | `1` | Hall level from `0` to `1`. Start at `0` to skip the hall download. |
 | `normalize` | `false` | Boost quiet pieces by up to 10 dB. |
-| `preload` | `"instant"` | Start immediately, wait for the first four seconds (`"opening"`) or wait for all samples in the piece (`"piece"`). |
 | `synthOnly` | `false` | Generate piano and reverb locally. |
 | `samples` | [Standard bank](samples.md) | Sample directory path, `URL` or `EmbeddedBank`. |
-| `onError` | `console.error` | Handle background playback, reverb and MIDI input errors. |
+| `onError` | `console.error` | Handle sample loading, playback and MIDI input errors. |
 
 You can change `piano.volume`, `piano.reverb` and `piano.synthOnly` during playback.
 
 ### Using a bundler
 
-Importing from `tiny-grand` includes the [5.74 MB sample bank](samples.md) in your build. The browser fetches individual recordings as needed. To host the bank yourself, import from `tiny-grand/engine` and pass `{ samples: "/audio/piano/" }`.
+Importing from `tiny-grand` includes the [5.74 MB sample bank](samples.md) in your build. To host the bank yourself, import from `tiny-grand/engine` and pass `{ samples: "/audio/piano/" }`.
 
 See [plain HTML setup](../README.md#plain-html) and [sample credits](../README.md#credits-and-licenses).
 

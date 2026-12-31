@@ -46,8 +46,6 @@ async function openFile(file) {
   updateLoop();
   report();
   updatePlayer();
-  // Give the opening recordings a head start without delaying Play.
-  piano.preload(4).catch(console.warn);
 }
 
 async function toggle() {

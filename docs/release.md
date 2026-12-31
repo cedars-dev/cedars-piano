@@ -4,7 +4,7 @@
 
 Serve `index.html` and `samples/` together over HTTPS or on localhost. The player includes the interface and engine.
 
-The full sample bank is 5.74 MB. The player loads its 150 stereo piano recordings on demand. Choose **Synth** to play without downloading any recordings.
+The player loads middle C first, then the rest of the 5.74 MB bank in the background. You can play immediately. The player uses synth until the first recording is ready.
 
 ## Use the library
 

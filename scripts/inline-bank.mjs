@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-// Runs before the async player module. A seek or live key can request a
-// recording that the HTML parser hasn't reached yet.
+// The player can start decoding while the HTML parser is still receiving samples.
 function install() {
   const files = {};
   const pending = new Map();
@@ -51,7 +50,9 @@ export async function inlineBank(html) {
   const ids = Object.keys(bank).sort((a, b) => priority(a) - priority(b));
   const samples = await Promise.all(ids.map(async id =>
     [id, await readFile(`samples/${id}.mp3`, "base64")]));
-  const chunks = [`<script>addSamples(${JSON.stringify({ bank, hall })})</script>`];
+  // Queue the decoders in document order so they never wait on a later chunk.
+  const index = Object.fromEntries(ids.map(id => [id, bank[id]]));
+  const chunks = [`<script>addSamples(${JSON.stringify({ bank: index, hall })})</script>`];
   for (let i = 0; i < samples.length; i += 2) {
     const batch = Object.fromEntries(samples.slice(i, i + 2));
     chunks.push(`<script>addSamples(${JSON.stringify(batch)})</script>`);

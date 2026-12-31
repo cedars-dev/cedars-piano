@@ -19,8 +19,11 @@ export async function testPedals(page, moduleCode) {
     };
     // Check the damper signal independently of the hall. Seeking cannot
     // reconstruct reflections from strikes before the playhead.
+    const { bank } = window.pianoBank;
+    const samples = { ...window.pianoBank, bank: { "60-9": bank["60-9"], "60-11": bank["60-11"] } };
     async function strike(pedals, start = 0, reverb = 0) {
-      const piano = new Piano({ samples: window.pianoBank, reverb, preload: "piece" });
+      const piano = new Piano({ samples, reverb });
+      await piano.preload();
       piano.setPiece({
         duration: 1.75,
         notes: [{ pitch: 60, velocity: 80, start: 0, stop: 0.2 }],

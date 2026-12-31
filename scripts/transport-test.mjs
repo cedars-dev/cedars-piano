@@ -17,9 +17,14 @@ export async function testTransport(page, moduleCode) {
         return ctx;
       }
     };
+    // Only include the registers used in these offline renders.
+    const bank = Object.fromEntries(Object.entries(window.pianoBank.bank)
+      .filter(([id]) => [36, 39, 45, 48, 60, 63, 72, 75, 81, 84].includes(Number(id.split("-")[0]))));
+    const samples = { ...window.pianoBank, bank };
     // Follow a loud chord with quiet notes so normalization tries to boost it.
     async function chord(volume, normalize, gain) {
-      const piano = new Piano({ samples: window.pianoBank, reverb: 0.5, volume, normalize, preload: "opening" });
+      const piano = new Piano({ samples, reverb: 0.5, volume, normalize });
+      await piano.preload();
       const pitches = [37, 40, 44, 49, 73, 76, 80, 85];
       const velocities = [94, 89, 90, 98, 105, 108, 106, 112];
       const notes = pitches.map((pitch, i) => ({ pitch, velocity: velocities[i], start: 0, stop: 0.5 }));
@@ -53,7 +58,8 @@ export async function testTransport(page, moduleCode) {
     // Compare the same held note against a dry reference. Only the middle
     // of the performance should change when the hall is turned on and off.
     async function heldNote(live, adjust) {
-      const piano = new Piano({ samples: window.pianoBank, reverb: 0, preload: "opening" });
+      const piano = new Piano({ samples, reverb: 0 });
+      await piano.preload();
       if (live) await piano.noteOn(60, 82);
       else {
         piano.setPiece({ duration: 3, notes: [{ pitch: 60, velocity: 82, start: 0, stop: 3 }] });
@@ -62,7 +68,7 @@ export async function testTransport(page, moduleCode) {
       const on = ctx.suspend(0.25), off = ctx.suspend(1);
       const rendered = ctx.startRendering();
       await on;
-      if (adjust) { piano.reverb = 1; await piano.unlockAudio(); }
+      if (adjust) { piano.reverb = 1; await piano.preload(); }
       await OfflineAudioContext.prototype.resume.call(ctx);
       await off;
       if (adjust) piano.reverb = 0;
@@ -83,7 +89,8 @@ export async function testTransport(page, moduleCode) {
       }
     }
     async function render(action, { reverb = 1, queued = false, velocity = 82, normalize = false } = {}) {
-      const piano = new Piano({ samples: window.pianoBank, reverb, normalize, preload: "opening" });
+      const piano = new Piano({ samples, reverb, normalize });
+      await piano.preload();
       const notes = [48, 60, 64].map(pitch => ({ pitch, velocity, start: 0, stop: 1.4 }));
       if (queued) notes.push({ pitch: 72, velocity: 120, start: 0.21, stop: 1 });
       piano.setPiece({ duration: 4, notes });

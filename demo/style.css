@@ -1,0 +1,362 @@
+:root {
+  color-scheme: light dark;
+  --ink: #1c1c1e;
+  --secondary: #515156;
+  --muted: #6e6e73;
+  --disabled: #a2a2a8;
+  --paper: #fff;
+  --controls: #fbfbfc;
+  --line: #e8e8eb;
+  --border: #d9d9de;
+  --track: #d9d9de;
+  --switch: #ededf0;
+  --selected: #fff;
+  --accent: #2454a6;
+  --accent-hover: #163975;
+  --tint: rgb(36 84 166 / 10%);
+  --control-radius: 10px;
+  --mono: Consolas, "Liberation Mono", monospace;
+  font: 15px/1.4 "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+  color: var(--ink);
+  background: #ebebef;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f5f5f7;
+    --secondary: #c4c4ca;
+    --muted: #a8a8af;
+    --disabled: #818189;
+    --paper: #242426;
+    --controls: #28282b;
+    --line: #39393d;
+    --border: #424246;
+    --track: #55555d;
+    --switch: #171719;
+    --selected: #49494e;
+    --accent: #94baff;
+    --accent-hover: #bad3ff;
+    --tint: rgb(148 186 255 / 12%);
+    background: #08080a;
+  }
+}
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0 }
+.heading, main, footer { width: min(1120px, 90%); margin-inline: auto }
+header {
+  padding-block: clamp(20px, 4vh, 48px) clamp(20px, 3vh, 32px);
+  text-align: center;
+  text-wrap: balance;
+}
+header p { margin: 0 16px; font-size: clamp(15px, 1.5vw, 17px); line-height: 1.5; color: var(--secondary) }
+header p a { white-space: nowrap }
+.heading { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-bottom: 10px }
+h1, h2 { font: 600 26px/1.2 Georgia, serif; letter-spacing: -.01em; margin: 0 }
+h1 { grid-column: 2; font-size: clamp(34px, 4vw, 48px); font-weight: 400; letter-spacing: normal }
+.repo { justify-self: end; display: flex; align-items: center; gap: 6px; min-height: 40px; color: inherit; font-size: 14px; text-decoration: none }
+.repo svg { width: 20px; height: 20px; stroke: none }
+.repo:hover { color: var(--accent) }
+
+main, dialog {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: clamp(18px, 3vw, 24px);
+}
+main { overflow: clip }
+.timeline, .rail, .transport, .settings, .speed, #editor {
+  display: flex;
+  align-items: center;
+}
+button, select {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px }
+button:not(.key), select, .speed { border-radius: var(--control-radius) }
+button:not(.key):active { opacity: .65 }
+button:not(.key):enabled:hover, a, .speed:has(select:enabled:hover), [aria-expanded=true] { color: var(--accent) }
+a { text-underline-offset: 3px }
+:focus-visible, .speed:focus-within { outline: 2px solid var(--accent); outline-offset: 3px }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round }
+
+.toolbar {
+  --side: 188px;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+}
+#name { margin: 0; text-align: center; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#name:empty { display: none }
+#open:hover span { text-decoration: underline; text-underline-offset: 3px }
+#open { justify-self: start; font-size: 14px; gap: 8px; color: var(--accent) }
+#sound {
+  grid-column: 3;
+  justify-self: end;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: var(--side);
+  padding: 3px;
+  background: var(--switch);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+#sound label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  border-radius: calc(var(--control-radius) - 3px);
+}
+#sound svg { width: 16px; height: 16px }
+#sound input { position: absolute; inset: -6px 0; width: 100%; height: 40px; margin: 0; opacity: 0; cursor: pointer }
+#sound label:hover { color: var(--ink) }
+#sound label:has(:checked) { background: var(--selected); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 12%) }
+#sound label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px }
+
+.instrument { position: relative }
+.roll { position: relative }
+#choose { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; padding: 0 12px; color: var(--muted) }
+#choose:hover { color: var(--accent); background: var(--tint) }
+#error {
+  position: absolute;
+  inset: 12px auto auto 12px;
+  max-width: min(400px, 100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 2px 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--control-radius) + 3px);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 7%);
+}
+#dismiss { flex: none; color: var(--muted) }
+#dismiss:hover { color: var(--ink); background: var(--tint) }
+canvas { display: block; width: 100%; height: calc(clamp(165px, 36vh, 420px) + 22px); color: var(--accent) }
+#keys {
+  /* Piano keys keep their physical colors in both appearances. */
+  --accent: #2454a6;
+  display: flex;
+  height: clamp(80px, 10vw, 126px);
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  border-top: 2px solid #1c1c1e;
+}
+.key {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  align-items: end;
+  padding-bottom: 8px;
+  border: solid #c8c8ce;
+  border-width: 0 1px 1px 0;
+  background: #fff;
+  color: #6e6e73;
+  font-size: 10px;
+}
+.key:last-child { border-right-width: 0 }
+.key[aria-keyshortcuts] { color: var(--accent); font-weight: 600 }
+.key[aria-keyshortcuts]:not(.black) { box-shadow: inset 0 -2px rgb(36 84 166 / 55%) }
+.key.black {
+  position: absolute;
+  top: 0;
+  height: 62%;
+  transform: translateX(-50%);
+  z-index: 1;
+  border: 0;
+  background: #1c1c1e;
+}
+.key:focus-visible { outline-offset: -3px }
+.key.black:focus-visible, .key.active:focus-visible { outline-color: white }
+.key:hover { background: #e9eef6 }
+.key.black:hover { background: #44444a }
+.key.active { background: var(--accent); color: white }
+.key.black.active { background: #163975 }
+#drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--paper);
+  opacity: .95;
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  border: 1px dashed currentColor;
+  font-size: 20px;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  padding: 8px 20px 12px;
+  background: var(--controls);
+  font-size: 14px;
+}
+.timeline { grid-column: 1 / -1; gap: 14px; color: var(--muted); font-size: 13px }
+.rail { position: relative; flex: 1; min-width: 0 }
+#repeat-zone {
+  position: absolute;
+  inset: 9px 0;
+  border-inline: 1px solid var(--accent);
+  background: var(--tint);
+  pointer-events: none;
+}
+input[type=range] {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  height: 38px;
+  cursor: pointer;
+  color: var(--accent);
+  background: linear-gradient(to right, currentColor var(--pct, 0%), var(--track) var(--pct, 0%)) center/100% 2px no-repeat;
+}
+#seek { position: relative }
+input[type=range]:enabled:hover { color: var(--accent-hover) }
+.controls :disabled, .speed:has(:disabled) { color: var(--disabled); cursor: default }
+input::-webkit-slider-thumb { appearance: none; width: 3px; height: 15px; border-radius: 0; background: currentColor }
+input::-moz-range-thumb { width: 3px; height: 15px; border: 0; border-radius: 0; background: currentColor }
+.transport { gap: 14px; font-weight: 500 }
+.controls button { flex: none; width: 40px }
+#play { width: 44px; height: 44px }
+#play svg { width: 26px; height: 26px }
+#play.loading svg { animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+.settings { width: min(120px, 100%); justify-self: start; justify-content: space-between }
+.mix {
+  display: grid;
+  grid-template-columns: 44px 68px 56px 68px;
+  justify-self: end;
+  align-items: center;
+  column-gap: 10px;
+  font-size: 13px;
+}
+.mix label { justify-self: center }
+#mute { justify-self: end; width: 44px }
+#mute:hover { text-decoration: underline; text-underline-offset: 3px }
+.mix input::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50% }
+.mix input::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50% }
+.speed { position: relative; min-width: 48px; height: 40px; gap: 4px; font-weight: 600 }
+.speed svg { width: 15px; height: 15px }
+.speed select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px }
+#editor { justify-content: center; gap: 16px; padding-block: 6px; font-size: 14px }
+#editor button { color: var(--accent) }
+
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 0;
+  color: color-mix(in srgb, var(--muted) 90%, var(--ink));
+  font-size: 13px;
+  line-height: 1.6;
+}
+footer a { color: inherit; text-decoration-color: var(--disabled) }
+footer a:hover { color: var(--accent); text-decoration-color: currentColor }
+
+dialog { width: min(490px, 92vw); padding: 28px }
+dialog::backdrop { background: rgb(28 28 30 / 35%) }
+#connect, #inputs { max-width: 100%; min-height: 40px; padding-inline: 12px; color: var(--accent); background: var(--tint) }
+#midi-status { margin: 0; color: var(--muted); font-size: 13px }
+#midi-status:not(:empty) { margin-top: 6px }
+.close { float: right; width: 32px; min-height: 32px; font-size: 24px }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 14px; margin: 24px 0 }
+dt { font-family: var(--mono); font-size: .9em }
+dd { margin: 0 }
+
+@media (max-width: 860px) {
+  .mix { width: min(120px, 100%); grid-template-columns: 40px 1fr; column-gap: 8px; font-size: 12px }
+  #mute { width: 100% }
+  .mix input, #mute { height: 30px; min-height: 30px }
+}
+@media (max-width: 700px) {
+  .heading, main, footer { width: 96% }
+  .toolbar { --side: 170px; gap: 8px; padding: 8px 12px }
+  #sound label { gap: 4px }
+  #open { font-size: 13px; gap: 6px }
+  #open { outline-offset: -2px }
+  #keys { height: min(25vw, 112px) }
+  .key { font-size: 9px; padding-bottom: 6px }
+  .controls { padding: 6px 12px 10px; row-gap: 0 }
+  .timeline { gap: 12px; font-size: 12px }
+  .transport { gap: 2px }
+  #editor { gap: 10px; font-size: 12px }
+}
+@media (max-width: 540px) {
+  .toolbar { grid-template-columns: 1fr auto; row-gap: 4px }
+  #sound { grid-area: 1 / 2 }
+  #name { grid-column: 1 / -1; font-size: 14px; margin-bottom: 4px }
+}
+@media (max-width: 480px) {
+  .repo { width: 40px; justify-content: center }
+  .repo span { display: none }
+  footer { gap: 6px; font-size: 12px }
+  .speed { min-width: 40px; font-size: 13px }
+  dialog { padding: 20px; font-size: 14px }
+}
+@media (max-width: 370px) {
+  .toolbar { column-gap: 4px }
+  footer { flex-direction: column; gap: 2px }
+  footer [aria-hidden] { display: none }
+  .transport { gap: 0 }
+  .controls button:not(#play) { width: 34px }
+  .mix { grid-template-columns: 34px 1fr; column-gap: 5px; font-size: 11px }
+  .controls { column-gap: 2px }
+  .speed svg { display: none }
+}
+@media (max-height: 870px) {
+  header { padding-block: 18px }
+  .heading { margin-bottom: 6px }
+  h1 { font-size: 34px }
+  header p { font-size: 15px }
+  canvas { height: clamp(120px, 100vh - 502px, 36vh + 22px) }
+}
+@media (max-height: 630px) {
+  header { padding-block: 12px }
+  h1 { font-size: 28px }
+  header p { font-size: 14px; line-height: 1.4 }
+  .toolbar { padding-block: 4px }
+  #error { top: 4px; max-height: calc(100% - 44px); overflow: auto }
+  .roll:has(#error:not([hidden])) #choose { inset: auto 0 0 }
+  .controls { padding-block: 0 }
+  .controls :focus-visible, .speed:focus-within { outline-offset: -2px }
+  canvas { height: max(90px, 22vh) }
+  #keys { height: min(18vh, 80px) }
+}
+@media (max-height: 560px) {
+  header { padding-block: 4px 8px }
+  .heading { margin-bottom: 0 }
+  h1 { font-size: 24px }
+  .repo { min-height: 36px }
+  .toolbar { padding-block: 0 }
+  canvas { height: clamp(60px, 100vh - 322px, 22vh) }
+  #seek { height: 28px }
+}
+@media (prefers-reduced-motion: reduce) { #play.loading svg { animation: none } }

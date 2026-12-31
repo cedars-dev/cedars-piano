@@ -1,0 +1,126 @@
+name: Demo and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag' && github.event.created)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected tag v$version for this package"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run build:release
+      - run: node --test tests/*.test.mjs scripts/release-test.mjs
+      - run: npm run test:browser
+      - name: Pack and verify the npm library
+        run: |
+          npm pack --silent --ignore-scripts --pack-destination build/release
+          npm install --prefix "$RUNNER_TEMP/app" --ignore-scripts --offline --no-audit build/release/*.tgz
+          cd "$RUNNER_TEMP/app"
+          node --input-type=module <<'JS'
+          import { Piano } from "tiny-grand";
+          import { Piano as Engine } from "tiny-grand/engine";
+          new Piano();
+          new Engine({ synthOnly: true });
+          JS
+      - name: Extract the hosted player from the tested ZIP
+        if: github.ref == 'refs/heads/main'
+        run: unzip -q build/release/*.zip index.html 'samples/*' LICENSE NOTICE -d build/pages
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build/pages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: build/release/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+  pages:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  publish:
+    if: github.ref_type == 'tag' && github.repository == 'dohyeondk/tiny-grand'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Publish the tested tarball using npm trusted publishing
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          file="./tiny-grand-$version.tgz"
+          # A first manual publish or a retry may already have shipped these exact bytes.
+          integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          if [[ "$(npm view "tiny-grand@$version" dist.integrity 2>/dev/null)" == "$integrity" ]]; then
+            echo "The same tarball is already on npm."
+          else
+            npm publish "$file" --access public
+          fi
+
+  release:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.zip ./*.min.js SHA256SUMS \
+            --verify-tag --generate-notes --title "Tiny Grand $GITHUB_REF_NAME" \
+            --notes "Play the [online demo](https://dohyeondk.github.io/tiny-grand) or download the ZIP for the player and recordings."

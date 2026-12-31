@@ -1,0 +1,28 @@
+Standard · Tiny Grand
+
+The bitKlavier Grand · Princeton University
+https://bitklavier.com/the-bitklavier-grand/
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Produced by Dan Trueman, recorded by Andrés Villalta, played by Matt Wang.
+Edited and denoised by Jeff Gordon, Katie Chou, Christien Ayers, Matt Wang and Dan Trueman.
+
+Cedars selected seven dynamics, aligned and mixed the Stage Lid ORTF and
+Lip Cardioid recordings, filtered and leveled the attacks and measured the
+partials. Cedars matched the waveforms at the loop boundaries, smoothed
+changes in level during sustain and encoded the results as 48 kHz stereo
+MP3s with FLAME at 256 kbps. The adapted samples use the same license.
+
+St Paul’s Concert Hall · Huddersfield, UK
+Hyunkook Lee and Connor Millns, Applied Psychoacoustics Lab,
+University of Huddersfield (2017).
+Microphone Array Impulse Response (MAIR) Library for Spatial Audio Research
+https://github.com/APL-Huddersfield/MAIR-Library-and-Renderer/tree/master/MainArrays/2ch_ORTF
+Main_ORTF_M01_S01_FL.wav and Main_ORTF_M02_S01_FR.wav
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Cedars removed the direct sound, filtered low frequencies, adjusted the
+delay and gain, shortened and faded the tail and encoded the stereo
+response at 24 kHz as st-pauls.flac under the same license.

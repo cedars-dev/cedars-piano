@@ -1,0 +1,41 @@
+{
+  "name": "tiny-grand",
+  "version": "0.3.0",
+  "description": "A sampled grand piano and MIDI player for the browser, built with Web Audio and TypeScript.",
+  "license": "MIT AND CC-BY-4.0",
+  "homepage": "https://dohyeondk.github.io/tiny-grand",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dohyeondk/tiny-grand.git"
+  },
+  "keywords": ["piano", "web-audio", "midi", "sampler", "typescript"],
+  "type": "module",
+  "files": ["dist", "samples", "NOTICE"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/bundled.js"
+    },
+    "./engine": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./samples/*": "./samples/*"
+  },
+  "scripts": {
+    "build": "tsc && node scripts/build.mjs",
+    "build:release": "npm run build && node scripts/release.mjs",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:browser": "npm run demo && node scripts/browser-test.mjs",
+    "test:voicing": "npm run demo && node scripts/voicing.mjs",
+    "prepare": "npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "midi-file": "1.2.4",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2"
+  }
+}

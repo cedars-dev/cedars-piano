@@ -10,7 +10,7 @@ import { writeMidi } from "midi-file";
 const browser = await chromium.launch(process.env.CHROME_PATH
   ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
+  const page = await browser.newPage({ hasTouch: true, viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   page.setDefaultTimeout(10_000);
   await page.context().setOffline(true);
   const errors = [];
@@ -39,6 +39,25 @@ try {
       return output;
     };
   });
+  // A locator or page.evaluate() can grant user activation before the first
+  // touch, masking browsers that block Web Audio until the finger lifts.
+  await page.goto(pathToFileURL("build/demo.html").href);
+  const cdp = await page.context().newCDPSession(page);
+  const { result } = await cdp.send("Runtime.evaluate", {
+    expression: `(() => {
+      const { x, y, width, height } = document.querySelector('.key[data-pitch="60"]').getBoundingClientRect();
+      return [navigator.userActivation.hasBeenActive, x + width / 2, y + height / 2];
+    })()`,
+    returnByValue: true,
+    userGesture: false,
+  });
+  const [active, x, y] = result.value;
+  assert.equal(active, false);
+  await page.touchscreen.tap(x, y);
+  await page.waitForFunction(() => window.amplitude?.() > 0.005, null, { timeout: 2500 });
+  await page.waitForSelector(".key.active", { state: "detached" });
+  await cdp.detach();
+
   // Regular attacks make a gap in first playback easy to detect.
   const track = [];
   for (let i = 0; i < 320; i++) {

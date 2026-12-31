@@ -11,6 +11,7 @@ export function keyboard(piano, report) {
   const range = document.querySelector("#key-range");
   let base = 60, lowestC, highestC;
   let width, height, count, previous = -1, piece;
+  let touchReady = false;
   let first = 0, previousKeys = "";
 
   function release(id) {
@@ -20,16 +21,24 @@ export function keyboard(piano, report) {
     held.release?.();
     previous = -1;
   }
-  function press(id, pitch, velocity = 75) {
+  function press(id, pitch, velocity = 75, touch = false) {
     if (live.get(id)?.pitch === pitch) return;
     release(id);
     const held = { pitch };
     live.set(id, held);
     previous = -1;
-    piano.noteOn(pitch, velocity).then(off => {
-      if (live.get(id) !== held) off();
-      else held.release = off;
-    }).catch(error => { release(id); report(error); });
+    function start() {
+      held.start = undefined;
+      piano.noteOn(pitch, velocity).then(off => {
+        if (live.get(id) !== held) off();
+        else held.release = off;
+      }).catch(error => {
+        if (live.get(id) === held) release(id);
+        report(error);
+      });
+    }
+    if (touch && !touchReady) held.start = start;
+    else start();
   }
   function releaseAll() {
     for (const id of live.keys()) release(id);
@@ -92,18 +101,27 @@ export function keyboard(piano, report) {
     // Use each key's own length so the shorter black keys span all seven layers too.
     const { top, height } = key.getBoundingClientRect();
     const depth = Math.max(0, Math.min(1, (e.clientY - top) / height));
-    press(e.pointerId, pitch, Math.round(12 + 112 * depth));
+    press(e.pointerId, pitch, Math.round(12 + 112 * depth), e.pointerType !== "mouse");
   }
   container.onpointerdown = e => {
     if (e.button !== 0 || !e.target.dataset.pitch) return;
     e.preventDefault();
     container.setPointerCapture(e.pointerId);
     strike(e, e.target);
+    // A first touch may only unlock audio on pointerup. Try on contact
+    // too, keeping just the current key per finger until audio is ready.
+    if (e.pointerType !== "mouse" && !touchReady) {
+      piano.unlockAudio().then(() => {
+        touchReady = true;
+        for (const held of live.values()) held.start?.();
+      }).catch(report);
+    }
   };
   container.onpointermove = e => {
     if (!container.hasPointerCapture(e.pointerId)) return;
     strike(e, document.elementFromPoint(e.clientX, e.clientY));
   };
+  container.onpointerup = e => live.get(e.pointerId)?.start?.();
   container.onlostpointercapture = e => release(e.pointerId);
   window.addEventListener("blur", releaseAll);
   const details = document.querySelector("dialog");
@@ -134,6 +152,7 @@ export function keyboard(piano, report) {
   // same audio clock, so seeking and changing speed keep them aligned.
   return function draw(current, t) {
     const liveKeys = piano.liveKeys;
+    for (const held of live.values()) if (held.start) liveKeys.push(held.pitch);
     const signature = liveKeys.join(",");
     if (t === previous && current === piece && signature === previousKeys) return;
     previousKeys = signature;
